@@ -1,4 +1,12 @@
-# Watch Town
+# Watch Town (retired version)
+
+> **This repository is retired.** Watch Town now lives in one place:
+>
+> - **Code:** [johnbora/watch-town](https://github.com/johnbora/watch-town) — all seven themes (Pearl, Christmas, Halloween, Sakura, Fontaine, Stardew, Jaina Stormwind), the cloud memory from this repository, and the new lighting.
+> - **Site:** https://watch.xhonibora.com (also https://watch-town.vercel.app). The Vercel project `watch-town` builds only from johnbora/watch-town now.
+>
+> The cloud memory is the same one, so a browser that held days on the old GitHub Pages address can still connect and upload them. Nothing new is built from here; you can archive this repository on GitHub (Settings → Archive).
+
 
 A 3D watch-time ledger. Log the long videos you're working through (lectures, courses), deduct sections as you watch, and a small night-time street shows how far you've come:
 
