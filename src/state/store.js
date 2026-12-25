@@ -135,6 +135,8 @@ function createStore() {
   const emit = (type, ...args) => (listeners.get(type) || []).forEach((fn) => fn(...args));
 
   function commit(action) {
+    // Every edit changes the viewed date; cloud memory saves that date.
+    if (!('date' in action) && !('dates' in action)) action.date = state.date;
     // Days left with no videos are dropped so the saved-day chips stay meaningful.
     for (const [key, day] of Object.entries(state.days)) {
       if (!day.videos.length) {
@@ -250,6 +252,25 @@ function createStore() {
       delete state.days[state.date];
       delete state.sel[state.date];
       return commit({ type: 'clearExample' });
+    },
+
+    /**
+     * Adopt dates that arrived from cloud memory: { "YYYY-MM-DD": { day, sel } },
+     * where day null means the date was emptied. One repaint, tagged 'sync' so it
+     * is never echoed back to the server.
+     */
+    applyRemote(records) {
+      const dates = Object.keys(records).filter(isDateKey);
+      if (!dates.length) return null;
+      for (const key of dates) {
+        const { day, sel } = records[key] || {};
+        const clean = sanitize({ days: day ? { [key]: day } : {}, sel: sel ? { [key]: sel } : {} });
+        if (clean.days[key]) state.days[key] = clean.days[key];
+        else delete state.days[key];
+        if (clean.sel[key]) state.sel[key] = clean.sel[key];
+        else delete state.sel[key];
+      }
+      return commit({ type: 'sync', dates });
     },
 
     /** Another tab wrote the ledger: adopt its data and repaint. */

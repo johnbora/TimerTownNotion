@@ -536,6 +536,15 @@ em, .val { font-style: italic; }
 .encore p { margin: 0; }
 .encore .preview-tag { display: block; margin-top: 8px; font-size: 13px; color: var(--muted); font-variant-caps: all-small-caps; letter-spacing: 0.1em; }
 
+/* ---- cloud memory ---------------------------------------------------------- */
+
+.memory-form { margin-top: 4px; }
+.memory-status { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 16px; }
+.memory-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sage); box-shadow: 0 0 8px rgb(154 167 122 / 0.6); flex: none; }
+.memory-status[data-state='syncing'] .memory-dot { background: var(--gold); box-shadow: 0 0 8px rgb(205 181 127 / 0.6); }
+.memory-status[data-state='offline'] .memory-dot,
+.memory-status[data-state='error'] .memory-dot { background: var(--rose); box-shadow: none; }
+
 /* ---- environment ------------------------------------------------------------ */
 
 .ctl { margin: 0 0 14px; }

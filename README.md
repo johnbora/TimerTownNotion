@@ -18,15 +18,15 @@ npm run build    # static site in dist/
 npm run preview  # serve dist/ locally
 ```
 
-Vite, vanilla JavaScript, [three.js](https://threejs.org) and [GSAP](https://gsap.com). There's no backend. Fonts (EB Garamond, Pinyon Script) come from Google Fonts, and every texture is drawn on a canvas at runtime.
+Vite, vanilla JavaScript, [three.js](https://threejs.org) and [GSAP](https://gsap.com), plus one small Vercel Function (`api/memory.js`) for cloud memory. Fonts (EB Garamond, Pinyon Script) come from Google Fonts, and every texture is drawn on a canvas at runtime.
 
-## Deploy and embed in Notion
+## Where it runs
 
-`npm run build` writes a static `dist/` folder. Asset paths are relative (`base: './'`), so it works from any path.
+**https://watch.xhonibora.com**, a Vercel project connected to this repository: every push to the production branch redeploys it. `vercel.json` pins the build (Vite → `dist/`), and `api/memory.js` is deployed as a Vercel Function next to it.
 
-- **Netlify:** drag `dist/` onto the Netlify dashboard, or set the build command to `npm run build` and the publish directory to `dist`.
-- **Vercel:** import the repo; it detects Vite. The output directory is `dist`.
-- **GitHub Pages:** already set up in `.github/workflows/deploy-pages.yml`. Turn it on once under Settings → Pages → Source: **GitHub Actions**. After that, every push to the working branch (or `main`) builds and publishes to `https://johnbora.github.io/TimerTownNotion/`. Re-run the last deploy from the Actions tab with "Run workflow".
+The subdomain needs one DNS record at the registrar (Squarespace): `watch` CNAME to the target Vercel shows for the domain. The rest of xhonibora.com (the personal site and email) is untouched.
+
+The old GitHub Pages address (`johnbora.github.io/TimerTownNotion/`) is retired. `.github/workflows/deploy-pages.yml` now runs only by hand, to bring that address back once if a browser there still holds ledger data to upload (see *Cloud memory*).
 
 In Notion, type `/embed` and paste the deployed URL. Drag the embed's corner to make it tall enough (about 700 px is comfortable). Below 760 px wide the panel becomes a bottom sheet you can drag between peek, half and full.
 
@@ -35,6 +35,18 @@ Inside an embed, some browsers block storage or downloads:
 - If `localStorage` is blocked, the ledger still works for the session, but nothing is saved.
 - If the screenshot download is blocked, the picture is shown on screen so you can save it by hand.
 - If the native date picker is refused, a plain date field appears instead.
+
+## Cloud memory
+
+Every date of the ledger is also kept in **cloud memory**, so phone, desktop and the Notion embed show the same ledger, and nothing is lost if the address or browser changes.
+
+- **Set up once:** at the bottom of the Ledger tab, *Cloud memory* → choose a passphrase (8+ characters). On every other device, enter the same passphrase. It is remembered on that device until you press *Forget on this device*.
+- **One record per date:** each date is saved as its own record (`watch-town/days/YYYY-MM-DD.json`) in a **private** Vercel Blob store, readable only by the function with the store's token. The passphrase is stored only as a salted scrypt hash.
+- **How changes move:** an edit is saved about a second later. The memory is pulled when you connect, when you come back to the tab, and every two minutes. For each date the newer copy wins. A date a device held *before* it ever connected is merged with the memory by video, never dropped. Example videos are never uploaded. While offline, changes wait and are sent when the network returns.
+- **First device claims it:** the first passphrase set becomes the memory's passphrase. To start over, delete `watch-town/auth.json` in the Blob store (Vercel → Storage); the dates stay.
+- **Rescuing data from the old address:** turn GitHub Pages back on (Settings → Pages → Source: GitHub Actions), run *Deploy to GitHub Pages* from the Actions tab, open the old link in the browser that holds the data, and connect it to cloud memory. Its dates upload and merge. Then turn Pages off again.
+
+API (`?op=` on `/api/memory`): `status`, `claim`, `check`, `days` (all dates) and `day&date=YYYY-MM-DD` (save one date). Auth is `Authorization: Bearer <base64 passphrase>`. Tests: `npm test`.
 
 ## Data
 
@@ -63,9 +75,13 @@ Environment settings (time of night, fog, lamps, weather and so on) are kept sep
 
 ```
 index.html, styles.css
+api/memory.js            Vercel Function: cloud memory endpoint
+server/memory.js         cloud memory logic (passphrase, per-date records, newest wins)
+server/blobStorage.js    private Vercel Blob storage adapter
 src/main.js              boot: store, scene, panel, wiring
 src/state/store.js       data model, persistence, change events
 src/state/settings.js    environment settings + persistence
+src/state/sync.js        cloud memory client: push, pull, merge per date
 src/scene/renderer.js    renderer, bloom composer, resize, loop (pauses when hidden)
 src/scene/town.js        ground, sidewalk, buildings, the picture house, windows
 src/scene/lineStyle.js   cream outlines (hairline or LineMaterial), flat fills, merging

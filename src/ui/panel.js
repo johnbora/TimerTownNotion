@@ -141,6 +141,11 @@ function template(s) {
         <div data-region="summary"></div>
         <div data-preview-encore></div>
       </section>
+
+      <section aria-labelledby="h-memory">
+        <h2 class="label" id="h-memory">Cloud memory</h2>
+        <div data-region="memory"></div>
+      </section>
     </div>
 
     <div class="pane" id="pane-env" role="tabpanel" aria-labelledby="tab-env" hidden>
@@ -190,7 +195,7 @@ function template(s) {
   </div>`;
 }
 
-export function createPanel({ root, reopen, live, store, settings }) {
+export function createPanel({ root, reopen, live, store, settings, memory = null }) {
   const hooks = {};
   const layoutListeners = [];
   const mobileQuery = window.matchMedia('(max-width: 759px)');
@@ -238,7 +243,9 @@ export function createPanel({ root, reopen, live, store, settings }) {
 
   function renderDate(state) {
     const el = regions.date;
-    el.innerHTML = `${esc(longDate(state.date))}<small>${ago(state.date)}</small>`;
+    const mem = memory?.dateState(state.date);
+    const memNote = mem === 'saved' ? ' · in memory' : mem === 'saving' ? ' · saving…' : '';
+    el.innerHTML = `${esc(longDate(state.date))}<small>${ago(state.date)}${memNote}</small>`;
     el.setAttribute('aria-label', `${longDate(state.date)}. Choose another date`);
   }
 
@@ -696,6 +703,12 @@ export function createPanel({ root, reopen, live, store, settings }) {
         return hooks.preview?.('day');
       case 'screenshot':
         return hooks.screenshot?.();
+      case 'memory-sync':
+        memory?.syncNow();
+        return announce('Syncing with your cloud memory.');
+      case 'memory-forget':
+        memory?.forget();
+        return announce('This device no longer remembers the passphrase. Your ledger stays here.');
       case 'reset-env':
         settings.reset();
         return announce('Environment reset to the house defaults.');
@@ -913,6 +926,100 @@ export function createPanel({ root, reopen, live, store, settings }) {
     if (isMobile && !drag) snapSheet(sheet.at, true);
     else emitLayout();
   });
+
+  // ---- cloud memory -----------------------------------------------------------------
+
+  const timeAgo = (ms) => {
+    if (!ms) return '';
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 45) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  };
+
+  function renderMemory(st) {
+    if (!memory) return setRegion('memory', '<p class="note-line">Cloud memory isn’t part of this build.</p>');
+    const field = (name, label, auto) =>
+      `<label class="field"><span>${label}</span><input class="text-in" type="password" name="${name}" autocomplete="${auto}" minlength="8" required data-focus="mem-${name}"></label>`;
+    let html;
+    switch (st.state) {
+      case 'checking':
+        html = '<p class="note-line">Checking your cloud memory…</p>';
+        break;
+      case 'unavailable':
+        html = '<p class="note-line">Cloud memory can’t be reached from this address right now. Your ledger is still saved in this browser.</p>';
+        break;
+      case 'needs-setup':
+        html = `<p class="note-line">Keep every date safe and the same on all your devices. Choose a passphrase (at least 8 characters); you’ll enter it once on each device.</p>
+          <form class="memory-form" data-memory-form="create" novalidate>
+            ${field('pass', 'Passphrase', 'new-password')}
+            ${field('pass2', 'Passphrase again', 'new-password')}
+            <div class="row"><button class="btn primary" type="submit">Create memory</button></div>
+            <p class="form-error" role="alert"></p>
+          </form>`;
+        break;
+      case 'needs-pass':
+        html = `<p class="note-line">${esc(st.message || 'Your memory is set up. Enter its passphrase to connect this device; dates already here are merged in, not replaced.')}</p>
+          <form class="memory-form" data-memory-form="connect" novalidate>
+            ${field('pass', 'Passphrase', 'current-password')}
+            <div class="row"><button class="btn primary" type="submit">Connect</button></div>
+            <p class="form-error" role="alert"></p>
+          </form>`;
+        break;
+      default: {
+        const line =
+          st.state === 'offline'
+            ? 'Offline · changes are kept here and saved when you’re back online'
+            : st.state === 'error'
+              ? `Couldn’t save just now${st.message ? ` (${esc(st.message)})` : ''} · it will try again`
+              : st.state === 'syncing'
+                ? 'Saving…'
+                : `Saved · ${st.count} ${st.count === 1 ? 'date' : 'dates'} in memory${st.lastSync ? ` · ${timeAgo(st.lastSync)}` : ''}`;
+        html = `<p class="memory-status" data-state="${st.state}"><span class="memory-dot" aria-hidden="true"></span>${line}</p>
+          <div class="log-links">
+            <button class="link" type="button" data-action="memory-sync" data-focus="memory-sync">Sync now</button>
+            <button class="link" type="button" data-action="memory-forget" data-focus="memory-forget">Forget on this device</button>
+          </div>`;
+      }
+    }
+    setRegion('memory', html, () => regions.memory.querySelector('input, button'));
+  }
+
+  if (memory) {
+    memory.onStatus((st) => {
+      renderMemory(st);
+      renderDate(store.state);
+    });
+    regions.memory.addEventListener('submit', async (e) => {
+      const form = e.target.closest('[data-memory-form]');
+      if (!form) return;
+      e.preventDefault();
+      const err = form.querySelector('.form-error');
+      const pass = form.elements.pass.value;
+      const create = form.dataset.memoryForm === 'create';
+      if (pass.trim().length < 8) {
+        err.textContent = 'Use at least 8 characters.';
+        return form.elements.pass.focus();
+      }
+      if (create && pass !== form.elements.pass2.value) {
+        err.textContent = 'The two passphrases don’t match.';
+        return form.elements.pass2.focus();
+      }
+      form.querySelector('button[type="submit"]').disabled = true;
+      err.textContent = '';
+      const res = await memory.connect(pass, { create });
+      if (res.ok) announce('Cloud memory connected. Every date is saved there now.');
+      else {
+        // The form may have been re-rendered; report on whichever is showing.
+        const live2 = regions.memory.querySelector('.form-error');
+        if (live2) live2.textContent = res.message || 'That didn’t work.';
+        regions.memory.querySelector('button[type="submit"]')?.removeAttribute('disabled');
+        announce(res.message || 'Cloud memory didn’t connect.');
+      }
+    });
+  } else {
+    renderMemory({ state: 'off' });
+  }
 
   // ---- live region ---------------------------------------------------------------
 

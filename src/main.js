@@ -3,6 +3,7 @@
 import { gsap } from 'gsap';
 import { store, selected, dayTotals } from './state/store.js';
 import { settings, isLowPower, reducedMotion, onMotionChange } from './state/settings.js';
+import { createMemorySync } from './state/sync.js';
 import { createPanel } from './ui/panel.js';
 import { clock, minusClock, longDate } from './ui/format.js';
 import { webglSupport, createRenderer } from './scene/renderer.js';
@@ -17,12 +18,15 @@ import { setLineWeight } from './scene/lineStyle.js';
 
 const stage = document.getElementById('stage');
 const sceneEl = document.getElementById('scene');
+// Cloud memory: every date saved to the Vercel-hosted memory (api/memory).
+const memory = createMemorySync();
 const panel = createPanel({
   root: document.getElementById('panel'),
   reopen: document.getElementById('panel-reopen'),
   live: document.getElementById('live'),
   store,
   settings,
+  memory,
 });
 
 let scene = null;
@@ -263,9 +267,10 @@ if (support.ok) {
 
 store.on('change', onChange);
 store.refresh();
+memory.start();
 if (scene) {
   settings.applyAll({ instant: true });
   scene.r.start();
 }
 
-window.__watchTown = { store, settings, panel, scene, gsap };
+window.__watchTown = { store, settings, panel, scene, gsap, memory };
